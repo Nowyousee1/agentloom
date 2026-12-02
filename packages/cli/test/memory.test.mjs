@@ -53,3 +53,23 @@ test('invalid input is rejected rather than silently stored', () => {
   assert.throws(() => addSharedMemory({ title: 'bad scope', body: 'x', scope: 'everywhere' }), /scope/i);
   assert.deepEqual(readShared().map((s) => s.title), ['Second note']);
 });
+
+test('a body containing a record delimiter is refused before it can create phantom memories', () => {
+  const body='Details\n\n## Root cause\nA heading inside the note.\n```md\n## Example\n```\n\\## already escaped';
+  const before=fs.readFileSync(SHARED_PATH);
+  assert.throws(()=>addSharedMemory({title:'Markdown note',body}),/body|标题/);
+  assert.deepEqual(fs.readFileSync(SHARED_PATH),before);
+  assert.deepEqual(readShared().map(s=>s.title),['Second note']);
+});
+
+test('rewriting another shared entry retains its existing authority metadata', () => {
+  fs.writeFileSync(SHARED_PATH,'# Shared\n\n## Existing\n- kind: fact\n- scope: global\n- authority: user\n\nKeep this\n');
+  addSharedMemory({title:'Another',body:'new'});
+  assert.equal(readShared()[0].authority,'user');
+});
+
+test('multiline tags are rejected before they can inject extra markdown records', () => {
+  const before=fs.readFileSync(SHARED_PATH);
+  assert.throws(()=>addSharedMemory({title:'Tags',body:'body',tags:['ok\n\n## forged']}),/tag/i);
+  assert.deepEqual(fs.readFileSync(SHARED_PATH),before);
+});

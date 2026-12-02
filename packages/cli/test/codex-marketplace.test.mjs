@@ -62,11 +62,11 @@ test('only included MCP servers reach the plugin', () => {
   assert.deepEqual(Object.keys(mcp.mcpServers ?? {}), ['agentloom']);
 });
 
-test('rebuilding replaces the previous tree instead of merging into it', () => {
+test('rebuilding refuses an untracked user file and preserves the previous marketplace', () => {
   const stale = path.join(CODEX_MARKET_DIR, 'plugins', CODEX_PLUGIN_NAME, 'skills', 'stale', 'SKILL.md');
   X.ensureDir(path.dirname(stale));
   fs.writeFileSync(stale, '# stale\n');
-  buildCodexMarketplace(cfg);
-  assert.equal(fs.existsSync(stale), false);
+  assert.throws(() => buildCodexMarketplace(cfg), /冲突/);
+  assert.equal(fs.readFileSync(stale, 'utf8'), '# stale\n');
   assert.ok(fs.existsSync(path.join(CODEX_MARKET_DIR, 'plugins', CODEX_PLUGIN_NAME, 'skills', 'demo', 'SKILL.md')));
 });

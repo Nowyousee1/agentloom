@@ -40,4 +40,11 @@ CLI 位置记录在 `~/.agentloom/hub.json` 的 `cli.path`；下文用 `<cli>` �
 
 ## 判定标准
 
+0.3.6 起：先用 `sync --dry-run` 只读预览，确认无冲突再同步。遇到生成目录中的手动
+改动、损坏 JSON 或重复 AGENTS 标记必须保留现场并报告，不得删清单或强行覆盖。
+记忆检索只需要 `memory index`，不要为了刷新索引重同步技能。普通同步默认不写
+Codex AGENTS.md；只有显式 `memory.injectIntoCodexAgents=true` 才允许更新标记块。
+写操作记录在 `~/.agentloom/operations.jsonl`，内容是文件路径与哈希，不含正文。
+运行中的 DSH/Codex 不等于已经加载新插件；更新后需在任务空闲时验证实际入口。
+
 交付前跑 `node "<cli>" sync && node "<cli>" status`：链接数、渲染产物、记忆条数都对得上，才算完成。

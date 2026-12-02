@@ -36,6 +36,7 @@ import { CODEX_MARKET_DIR, buildCodexMarketplace, projectCodexDir } from '../src
 import { buildIndex, digest, loadIndex, search, addSharedMemory, readShared, removeSharedMemory, SHARED_PATH } from '../src/memory.mjs';
 import { SERVERS_PATH, codexConfigPath, importFromCodex, loadServers, maskServer, removeServer, syncMcpArtifacts, upsertServer } from '../src/mcp.mjs';
 import { syncCodexAgentsBlock } from '../src/codex-agents.mjs';
+import { withHubLock, recoverLock } from '../src/lock.mjs';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
 const HERE = path.dirname(path.dirname(CLI_PATH));
@@ -55,8 +56,7 @@ const flagValue = (name, fallback = null) => {
 
 const log = (...a) => console.log(...a);
 const die = (msg) => {
-  console.error(`✖ ${msg}`);
-  process.exit(1);
+  throw new Error(msg);
 };
 
 function seedSkills() {
@@ -117,6 +117,11 @@ function cmdInit() {
 }
 
 function runSync(cfg, opts = {}) {
+  // Detect source errors, corrupt stores and edited generated files before the first mutation.
+  loadState(); loadServers();
+  const preview = renderAll(cfg, { dryRun: true });
+  buildCodexMarketplace(cfg, { dryRun: true, renderedPlans: preview.plans });
+  syncCodexAgentsBlock(cfg, { dryRun: true });
   const state = loadState();
   const rendered = renderAll(cfg);
   if (!opts.quiet) {
@@ -187,6 +192,13 @@ function runSync(cfg, opts = {}) {
 
 function cmdSync() {
   const cfg = requireHub();
+  if (has('--dry-run')) {
+    loadState(); loadServers();
+    const preview = renderAll(cfg, { dryRun: true });
+    buildCodexMarketplace(cfg, { dryRun: true, renderedPlans: preview.plans });
+    const agents = syncCodexAgentsBlock(cfg, { dryRun: true });
+    return log(`dry-run 预览：${preview.skills.length} 个技能，${preview.written.length} 个渲染目标；AGENTS.md=${agents.action}。未写入文件；实际同步还会刷新 runtime、MCP 定义和记忆索引。`);
+  }
   const r = runSync(cfg);
   const cacheRoot = path.join(os.homedir(), '.codex', 'plugins', 'cache', 'agentloom', 'agentloom');
   let installed = [];
@@ -370,8 +382,8 @@ function checkHub(add) {
 function checkDshSide(add, cfg) {
   const dshDir = dshSkillsDir(cfg);
   try {
-    X.ensureDir(dshDir);
-    add('ok', 'dsh-skills', `${dshDir}`);
+    if (X.isDir(dshDir)) add('ok', 'dsh-skills', `${dshDir}`);
+    else add('warn', 'dsh-skills', `不存在: ${dshDir}`, '按需显式执行 link dsh');
   } catch (err) {
     add('bad', 'dsh-skills', `不可写: ${dshDir}`, err.message);
   }
@@ -380,6 +392,13 @@ function checkDshSide(add, cfg) {
   if (!links.length) add('warn', 'links', '没有渲染产物', '跑 agentloom sync');
   else if (okLinks === links.length) add('ok', 'links', `${okLinks}/${links.length} 正确`);
   else add('bad', 'links', `${links.length - okLinks} 个链接不对`, '跑 agentloom sync（会自动修失效链接）');
+  const profile = process.env.DSH_PROFILE_DIR || path.join(path.dirname(dshDir), 'profiles', 'desktop');
+  const plugin = path.join(profile, 'node_modules', 'dsh-agentloom');
+  if (X.isLink(plugin) && !X.isFile(path.join(plugin, 'package.json'))) {
+    add('bad', 'dsh-plugin', `安装链接失效: ${X.linkTarget(plugin)}`, '保留链接信息后重新安装到稳定目录；sync 不会改写 DSH 的包管理配置');
+  } else if (!X.isFile(path.join(plugin, 'package.json'))) {
+    add('warn', 'dsh-plugin', '当前 profile 未安装 dsh-agentloom', '只使用 Codex 时可忽略');
+  } else add('ok', 'dsh-plugin', `${plugin}`);
 }
 
 function checkCodexSide(add, cfg) {
@@ -405,6 +424,9 @@ function checkMcpBridge(add) {
   const runtimeEntry = path.join(HUB_ROOT, 'runtime', 'mcp', 'server.mjs');
   if (X.exists(runtimeEntry)) add('ok', 'mcp-runtime', runtimeEntry);
   else add('warn', 'mcp-runtime', '桥接运行时副本缺失', '跑 agentloom sync（会复制到 ~/.agentloom/runtime）');
+  const cli = loadConfig().cli?.path;
+  if (cli && X.isFile(cli)) add('ok', 'cli-runtime', cli);
+  else add('bad', 'cli-runtime', 'CLI 路径失效', '从已安装的 agentloom CLI 显式执行 sync');
 }
 
 function checkCodexPlugin(add) {
@@ -528,7 +550,7 @@ function cmdCodex() {
     return;
   }
   if (sub === 'info') {
-    const r = buildCodexMarketplace(cfg);
+    const r = { marketDir: CODEX_MARKET_DIR, skills: listSkills().filter(s => targetsOf(s.meta).includes('codex')).map(s => s.name) };
     log(JSON.stringify(r, null, 2));
     return;
   }
@@ -728,9 +750,19 @@ if (!cmd || cmd === 'help' || has('--help')) {
 }
 
 const fn = COMMANDS[cmd];
-if (!fn) die(`未知命令: ${cmd}（agentloom help）`);
+if (!fn && cmd !== 'unlock') die(`未知命令: ${cmd}（agentloom help）`);
 try {
-  fn();
+  const sub = positional[1];
+  const readOnly = ['status', 'doctor', 'help', 'paths'].includes(cmd)
+    || (cmd === 'sync' && has('--dry-run'))
+    || (cmd === 'codex' && sub === 'info')
+    || (cmd === 'skill' && ['list', 'show', 'validate'].includes(sub))
+    || (cmd === 'memory' && ['search', 'digest', 'sources', 'list', 'shared'].includes(sub))
+    || (cmd === 'mcp' && (sub === 'list' || !sub));
+  if (cmd === 'unlock') log(JSON.stringify(recoverLock()));
+  else if (readOnly) fn();
+  else withHubLock(`${cmd} ${sub ?? ''}`.trim(), fn);
 } catch (err) {
-  die(err?.stack ? `${err.message}\n${err.stack}` : String(err));
+  console.error(`✖ ${err?.message ?? err}`);
+  process.exitCode = 1;
 }

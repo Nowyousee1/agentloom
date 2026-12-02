@@ -6,7 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Nothing yet.
+### 0.3.6 local safety candidate
+
+- Make Codex instruction mirroring opt-in and preserve each preimage; reject damaged markers.
+- Protect generated files with ownership hashes, atomic writes, no-op detection and writer locks.
+- Add a read-only sync preview, safe read commands, PID-checked recovery and metadata-only audit.
+- Keep CLI/MCP runtime independent of disposable workspaces; detect broken DSH package junctions.
+- Preserve legacy source directories and user-retargeted links. See [safety and recovery](docs/SAFETY.md).
 
 ## [0.3.5] — 2026-11-06
 

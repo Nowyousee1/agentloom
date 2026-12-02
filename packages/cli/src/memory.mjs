@@ -58,6 +58,7 @@ function renderShared(list) {
     if (s.tags?.length) parts.push(`- tags: ${s.tags.join(', ')}`);
     if (s.created) parts.push(`- created: ${s.created}`);
     if (s.updated) parts.push(`- updated: ${s.updated}`);
+    if (s.authority) parts.push(`- authority: ${s.authority}`);
     parts.push('', s.body.trim(), '');
   }
   return parts.join('\n') + '\n';
@@ -71,6 +72,9 @@ function assertSharedInput(input) {
   if (/[\r\n]/.test(title)) throw new Error('title 不能换行');
   if (!body) throw new Error('body 不能为空');
   if (body.length > 4000) throw new Error(`body 过长（${body.length} > 4000）`);
+  // Keep the existing disk format readable by already-running clients; do not introduce a
+  // new encoding that an old writer could silently destroy. H2 is the record delimiter.
+  if (/^##\s+/m.test(body)) throw new Error('body 不能包含二级标题（## 是共享记忆记录边界）；请用 ### 标题或普通文本。');
   const kind = String(input?.kind ?? 'note').trim().toLowerCase() || 'note';
   if (!/^[a-z-]{2,24}$/.test(kind)) throw new Error(`kind 非法：${kind}`);
   const scope = String(input?.scope ?? 'global').trim().toLowerCase() || 'global';
@@ -79,6 +83,7 @@ function assertSharedInput(input) {
     .map((t) => String(t).trim())
     .filter(Boolean)
     .slice(0, 12);
+  if (tags.some(t => /[\r\n]/.test(t))) throw new Error('tags 不能包含换行');
   return { title, body, kind, scope, tags };
 }
 

@@ -44,7 +44,7 @@ test('saving the config is a stable round trip', () => {
   assert.deepEqual(cfg.loadConfig().targets.codex.skillsDir, '~/.codex/skills');
 });
 
-test('a legacy hub is copied over, restamped, and then removed', () => {
+test('an explicit legacy migration copies and restamps while preserving the original', () => {
   const legacy = path.join(sandbox, 'legacy', '.agent-hub');
   const target = path.join(sandbox, 'fresh', '.agentloom');
   X.ensureDir(path.join(legacy, 'skills', 'old'));
@@ -56,7 +56,7 @@ test('a legacy hub is copied over, restamped, and then removed', () => {
 
   const moved = cfg.migrateLegacyHub(legacy, target);
   assert.equal(moved, legacy);
-  assert.equal(fs.existsSync(legacy), false, 'legacy directory is removed');
+  assert.equal(fs.existsSync(legacy), true, 'legacy original is retained for recovery');
   const migrated = X.readJson(path.join(target, 'hub.json'), null);
   assert.equal(migrated.hub.name, 'agentloom');
   assert.equal(migrated.hub.root, target);
