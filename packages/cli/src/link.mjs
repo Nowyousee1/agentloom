@@ -3,11 +3,16 @@ import path from 'node:path';
 import * as X from './fsx.mjs';
 import { BUILD_DIR, codexSkillsDir, dshSkillsDir, loadState, saveState } from './config.mjs';
 
+function validateNames(names) {
+  for (const name of names ?? []) if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error(`技能 name 非法: ${name}`);
+}
+function dshWritable(cfg) { return cfg.targets?.dsh?.writable !== false && cfg.targets?.dsh?.mode !== 'none'; }
+
 export function assertWritable(target, cfg) {
   const abs = path.resolve(target).toLowerCase();
   const codexHome = path.resolve(codexSkillsDir(cfg)).toLowerCase();
   const guard = path.dirname(codexHome); // ~/.codex
-  if (abs === guard || abs.startsWith(guard + path.sep)) {
+  if (abs === guard || abs.startsWith(guard + path.sep) || X.isUnder(target, path.dirname(codexSkillsDir(cfg)))) {
     throw new Error(`拒绝写入 Codex 目录（按你的要求 ~/.codex 保持只读）: ${target}`);
   }
 }
@@ -18,18 +23,21 @@ export function removeJunction(linkPath) {
   if (process.platform === 'win32') {
     try {
       fs.rmdirSync(linkPath);
+      X.noteWrite(linkPath, null, null, 'unlink');
       return true;
     } catch (err) {
       throw new Error(`删除链接失败: ${err.message}`);
     }
   }
   fs.unlinkSync(linkPath);
+  X.noteWrite(linkPath, null, null, 'unlink');
   return true;
 }
 
 export function createJunction(linkPath, targetPath) {
   // 'junction' works without admin rights on Windows and behaves like a real directory.
   fs.symlinkSync(targetPath, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  X.noteWrite(linkPath, null, null, 'link');
   return true;
 }
 
@@ -49,6 +57,8 @@ export function isDanglingLink(p) {
  * Never touches a real (non-link) directory it did not create, and never writes into ~/.codex.
  */
 export function linkDshSkills(cfg, names, opts = {}) {
+  validateNames(names);
+  if (!dshWritable(cfg)) return [];
   const root = dshSkillsDir(cfg);
   assertWritable(root, cfg);
   X.ensureDir(root);
@@ -56,6 +66,7 @@ export function linkDshSkills(cfg, names, opts = {}) {
   state.links = state.links || {};
   state.links.dsh = state.links.dsh || {};
   const managed = state.links.dsh;
+  validateNames(Object.keys(managed));
   const results = [];
   const skillsRoot = path.join(BUILD_DIR, 'skills', 'dsh');
   const wanted = names && names.length
@@ -69,7 +80,8 @@ export function linkDshSkills(cfg, names, opts = {}) {
       results.push({ name, action: 'skipped', reason: `渲染产物不存在: ${target}` });
       continue;
     }
-    const owned = Boolean(managed[name]);
+    const recorded = managed[name]?.target;
+    const owned = Boolean(recorded && X.samePath(X.linkTarget(linkPath), recorded));
     if (X.exists(linkPath)) {
       const isLink = X.isLink(linkPath);
       if (isLink) {
@@ -122,6 +134,7 @@ export function linkDshSkills(cfg, names, opts = {}) {
         continue;
       }
       if (!X.isLink(linkPath)) continue;
+      if (!X.samePath(X.linkTarget(linkPath), managed[name].target)) continue;
       if (X.exists(linkPath)) {
         const target = X.linkTarget(linkPath);
         if (!X.isUnder(target, skillsRoot)) continue;
@@ -156,6 +169,8 @@ export function linkDshSkills(cfg, names, opts = {}) {
 }
 
 export function unlinkDshSkills(cfg, names) {
+  validateNames(names);
+  if (!dshWritable(cfg)) return [];
   const root = dshSkillsDir(cfg);
   const state = loadState();
   const managed = state.links?.dsh ?? {};
@@ -166,13 +181,17 @@ export function unlinkDshSkills(cfg, names) {
       results.push({ name, action: 'skipped', reason: '不由 hub 管理' });
       continue;
     }
-    if (!X.exists(linkPath)) {
+    if (!X.exists(linkPath) && !X.isLink(linkPath)) {
       delete managed[name];
       results.push({ name, action: 'missing' });
       continue;
     }
     if (!X.isLink(linkPath)) {
       results.push({ name, action: 'skipped', reason: '已不是链接（可能被人改过），保留' });
+      continue;
+    }
+    if (!X.samePath(X.linkTarget(linkPath), managed[name].target)) {
+      results.push({ name, action: 'skipped', reason: '链接已被改指向，保留' });
       continue;
     }
     removeJunction(linkPath);

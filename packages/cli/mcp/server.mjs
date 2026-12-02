@@ -18,8 +18,9 @@ import { HUB_ROOT, expand, requireHub, loadConfig } from '../src/config.mjs';
 import * as X from '../src/fsx.mjs';
 import { addSharedMemory, buildIndex, loadIndex, readShared, search } from '../src/memory.mjs';
 import { listSkills, readSkillSource } from '../src/skills.mjs';
+import { withHubLock } from '../src/lock.mjs';
 
-const SERVER_VERSION = '0.2.0';
+const SERVER_VERSION = X.readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json')).version;
 const PROTOCOL_VERSION = '2024-11-05';
 const MAX_TEXT = 12000;
 
@@ -191,8 +192,10 @@ function runCli(args, timeoutMs = 180000) {
       } catch {}
       done(textResult(`CLI 超时（${timeoutMs}ms）\n${out}`, true));
     }, timeoutMs);
-    child.stdout.on('data', (d) => (out += String(d)));
-    child.stderr.on('data', (d) => (out += String(d)));
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => (out = (out + d).slice(-64000)));
+    child.stderr.on('data', (d) => (out = (out + d).slice(-64000)));
     child.on('error', (err) => {
       clearTimeout(timer);
       done(textResult(`CLI 启动失败：${err?.message ?? err}`, true));
@@ -224,11 +227,13 @@ async function callTool(name, args) {
       );
     }
     case 'loom_memory_add': {
+      return withHubLock('mcp memory add', () => {
       const r = addSharedMemory({ title: args?.title, body: args?.body, kind: args?.kind, scope: args?.scope, tags: args?.tags });
       const index = buildIndex(requireHub());
       return textResult(
         `✓ 共享记忆已${r.action === 'created' ? '新增' : '更新'}：${r.title}\n  文件 ${r.path}\n  共享条目 ${r.total}，索引 ${index.stats.entries} 条。DSH 与 Codex 下次读取即可见。`
       );
+      });
     }
     case 'loom_memory_list':
       return textResult(sharedMemoryText(readShared()));

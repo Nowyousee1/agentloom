@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // The CLI resolves its hub from AGENT_LOOM_HOME at import time, so point it at a scratch dir
 // before importing anything that derives paths from it.
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'loom-skills-'));
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'loom-skills-'));
 process.env.AGENT_LOOM_HOME = tmp;
 
 const { splitFrontmatter, renderSkillMarkdown, validateSkill, scaffoldSkill, SKILL_NAME_RE } = await import(

@@ -13,6 +13,10 @@
 
 **One source of truth for skills, MCP servers and memory across AI coding agents.**
 
+0.3.6 safety changes: instruction mirroring is opt-in, edited generated files are preserved, and
+`agentloom sync --dry-run` previews output without writing. See [safety and recovery](docs/SAFETY.md)
+for upgrade behavior, audit records and limits; this supersedes older automatic-mirroring examples.
+
 agentloom keeps the state you would otherwise duplicate per harness — reusable skills, MCP server
 definitions, and the memories that make an agent useful — in a single local directory, and renders
 it into whatever each harness expects. Today that means **DeepSeek Harness ⇄ Codex**, with the
@@ -25,7 +29,7 @@ per-harness differences kept in explicit overlay files rather than in divergent 
         └── build/codex-marketplace     (Codex plugin + MCP)   → Codex CLI
 
 ~/.agentloom/memory/shared.md  ⇄  DSH injected context
-                               ⇄  ~/.codex/AGENTS.md (marked block)
+                               ⇄  ~/.codex/AGENTS.md (explicit opt-in marked block)
                                ⇄  MCP tools `loom_memory_*`
 ```
 

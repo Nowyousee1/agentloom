@@ -2,6 +2,7 @@ import path from 'node:path';
 import * as X from './fsx.mjs';
 import { BUILD_DIR, MCP_DIR, SKILLS_SRC } from './config.mjs';
 import { listSkills, targetsOf } from './skills.mjs';
+import { collectFiles, publishTrees } from './managed.mjs';
 
 export const CODEX_MARKET_DIR = path.join(BUILD_DIR, 'codex-marketplace');
 export const CODEX_PLUGIN_NAME = 'agentloom';
@@ -10,7 +11,7 @@ export const CODEX_PLUGIN_NAME = 'agentloom';
  * Codex's per-version cache under ~/.codex/plugins/cache/<marketplace>/<plugin>/<version>/ misses and
  * re-copies. Reusing a version leaves Codex running the stale snapshot forever.
  */
-export const CODEX_PLUGIN_VERSION = '0.3.5';
+export const CODEX_PLUGIN_VERSION = '0.3.6';
 
 function readMcpServers() {
   const p = path.join(MCP_DIR, 'servers.json');
@@ -19,17 +20,17 @@ function readMcpServers() {
 }
 
 /** Build a Codex-format marketplace containing one plugin whose skills/ are the rendered codex variants. */
-export function buildCodexMarketplace(cfg) {
-  const pluginDir = path.join(CODEX_MARKET_DIR, 'plugins', CODEX_PLUGIN_NAME);
-  X.rmrf(CODEX_MARKET_DIR);
-  X.ensureDir(pluginDir);
+export function buildCodexMarketplace(cfg, opts = {}) {
+  const files = {};
+  const prefix = `plugins/${CODEX_PLUGIN_NAME}`;
+  const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
 
   const codexSkills = listSkills().filter((s) => targetsOf(s.meta).includes('codex'));
   for (const skill of codexSkills) {
     const src = path.join(BUILD_DIR, 'skills', 'codex', skill.name);
-    const dst = path.join(pluginDir, 'skills', skill.name);
-    if (!X.exists(src)) continue;
-    X.copyDir(src, dst);
+    const plan = opts.renderedPlans?.find(p => p.root === src);
+    const skillFiles = plan?.files ?? collectFiles(src);
+    for (const [rel, data] of Object.entries(skillFiles)) files[`${prefix}/skills/${skill.name}/${rel}`] = data;
   }
 
   const descriptions = codexSkills
@@ -56,7 +57,7 @@ export function buildCodexMarketplace(cfg) {
       capabilities: ['Read', 'Write']
     }
   };
-  X.writeJson(path.join(pluginDir, '.codex-plugin', 'plugin.json'), pluginJson);
+  files[`${prefix}/.codex-plugin/plugin.json`] = json(pluginJson);
 
   // Only servers explicitly shared with Codex. `mcp import-codex` marks every server it copies out
   // of Codex's own config with codex.include=false — copying those back would duplicate them and
@@ -65,7 +66,7 @@ export function buildCodexMarketplace(cfg) {
     Object.entries(readMcpServers()).filter(([, def]) => def?.codex?.include !== false)
   );
   if (Object.keys(servers).length) {
-    X.writeJson(path.join(pluginDir, '.mcp.json'), {
+    files[`${prefix}/.mcp.json`] = json({
       mcpServers: Object.fromEntries(
         Object.entries(servers).map(([name, def]) => [name, codexServerShape(def)])
       )
@@ -84,11 +85,12 @@ export function buildCodexMarketplace(cfg) {
       }
     ]
   };
-  X.writeJson(path.join(CODEX_MARKET_DIR, '.agents', 'plugins', 'marketplace.json'), marketplace);
+  files['.agents/plugins/marketplace.json'] = json(marketplace);
+  publishTrees([{ root: CODEX_MARKET_DIR, files }], opts);
 
   return {
     marketDir: CODEX_MARKET_DIR,
-    pluginDir,
+    pluginDir: path.join(CODEX_MARKET_DIR, 'plugins', CODEX_PLUGIN_NAME),
     skills: codexSkills.map((s) => s.name),
     commands: [
       `codex plugin marketplace add "${CODEX_MARKET_DIR}"`,

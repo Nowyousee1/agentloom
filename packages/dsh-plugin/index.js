@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 export const name = 'agentloom';
 export const inject = ['tools', 'systemPrompt'];
@@ -30,15 +31,12 @@ async function loadSchema() {
     return (await import('@deepseek-ai/schemastery')).default;
   } catch {}
   const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
-  let profiles = [];
-  try {
-    profiles = fs.readdirSync(path.join(dshHome, 'profiles'));
-  } catch {}
-  for (const profile of profiles) {
-    const entry = path.join(dshHome, 'profiles', profile, 'node_modules', '@deepseek-ai', 'schemastery', 'lib', 'index.mjs');
+  // Never borrow a schema package from an unrelated profile/runtime.
+  for (const profileDir of [process.env.DSH_PROFILE_DIR || path.join(dshHome, 'profiles', 'desktop')]) {
+    const entry = path.join(profileDir, 'node_modules', '@deepseek-ai', 'schemastery', 'lib', 'index.mjs');
     if (!exists(entry)) continue;
     try {
-      return (await import(new URL(`file://${entry.replace(/\\/g, '/')}`).href)).default;
+      return (await import(pathToFileURL(entry).href)).default;
     } catch {}
   }
   return null;
@@ -49,7 +47,7 @@ const Schema = await loadSchema();
 export const Config = Schema
   ? Schema.object({
       enabled: Schema.boolean()
-        .description('是否注入共享记忆摘要（关闭后只保留 hub_* 工具）。')
+        .description('是否注入共享记忆摘要（关闭后只保留 loom_* 工具）。')
         .default(true),
       limit: Schema.natural()
         .min(1)
@@ -62,13 +60,13 @@ export const Config = Schema
         .description('注入摘要的总字符上限。')
         .default(2600),
       staleWarning: Schema.boolean()
-        .description('源文件比索引新时，在注入块里提示先跑 loom_sync。')
+        .description('源文件比索引新时提示单独重建记忆索引，不触发技能同步。')
         .default(true)
     })
   : undefined;
 
-const HOME = process.env.HOME || process.env.USERPROFILE || os.homedir();
-const HUB_ROOT = process.env.AGENT_LOOM_HOME || path.join(HOME, '.agentloom');
+const HOME = os.homedir();
+const HUB_ROOT = path.resolve(process.env.AGENT_LOOM_HOME || path.join(HOME, '.agentloom'));
 
 function readJson(file, fallback) {
   try {
@@ -202,7 +200,7 @@ function buildDigest(index, settings, stale) {
     `[agentloom 共享记忆] 真源 ${path.join(HUB_ROOT, 'memory', 'shared.md')}（DSH 与 Codex 共用，共 ${shared} 条）` +
       `，其余来自 Codex 侧 AGENTS.md 中「当前 DSH 上下文看不到」的条目。`,
     `它是背景信息；与当前上下文可见内容或最新指令冲突时，以更近、更具体的一方为准。共 ${index.stats?.entries ?? 0} 条索引，其中 ${hidden} 条不在当前上下文可见范围内。`,
-    stale && settings.staleWarning ? '⚠ 源文件比索引新（索引可能过期），需要最新结论时先调用 loom_sync。' : '',
+    stale && settings.staleWarning ? '⚠ 索引可能过期。需要最新结论时单独运行 agentloom memory index；检索记忆无需完整同步技能。' : '',
     '',
     ...lines
   ]
@@ -241,7 +239,8 @@ function searchIndex(index, query, limit, includeVisible) {
 }
 
 function runCli(cfg, args, timeoutMs = 180000) {
-  const cli = cfg?.cli?.path;
+  const stable = path.join(HUB_ROOT, 'runtime', 'bin', 'agentloom.mjs');
+  const cli = exists(stable) ? stable : cfg?.cli?.path;
   if (!cli || !exists(cli)) {
     return Promise.resolve({ ok: false, exitCode: null, output: `agentloom CLI 未找到（hub.json → cli.path = ${cli ?? 'undefined'}）` });
   }
@@ -270,11 +269,13 @@ function runCli(cfg, args, timeoutMs = 180000) {
       } catch {}
       done({ ok: false, exitCode: null, output: `CLI 超时（${timeoutMs}ms），已中断。\n${out.trim().slice(-2000)}` });
     }, timeoutMs);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d) => {
-      out += String(d);
+      out = (out + d).slice(-64000);
     });
     child.stderr.on('data', (d) => {
-      out += String(d);
+      out = (out + d).slice(-64000);
     });
     child.on('error', (err) => {
       clearTimeout(timer);
@@ -452,7 +453,7 @@ export function apply(ctx, config) {
       const query = String(args?.query ?? '').trim();
       if (!query) throw new Error('query 不能为空');
       const index = loadIndex();
-      if (!index) throw new Error('共享记忆索引不存在：先调 loom_sync。');
+      if (!index) throw new Error('共享记忆索引不存在：运行 agentloom memory index，无需同步技能。');
       const limit = Math.min(Math.max(Number(args?.limit ?? 6) || 6, 1), 20);
       const hits = searchIndex(index, query, limit, args?.include_visible === true);
       return { query, builtAt: index.builtAt, hits };

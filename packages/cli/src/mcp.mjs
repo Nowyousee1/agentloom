@@ -28,6 +28,9 @@ export function installBridgeRuntime() {
     if (!f.endsWith('.mjs')) continue;
     X.writeText(path.join(RUNTIME_DIR, 'src', f), X.readText(path.join(SOURCE_ROOT, 'src', f)));
   }
+  X.writeText(path.join(RUNTIME_DIR, 'bin', 'agentloom.mjs'), X.readText(path.join(SOURCE_ROOT, 'bin', 'agentloom.mjs')));
+  X.writeText(path.join(RUNTIME_DIR, 'package.json'), X.readText(path.join(SOURCE_ROOT, 'package.json')));
+  // Stable CLI for both harnesses; the authoring workspace may be moved or deleted.
   return { runtimeDir: RUNTIME_DIR, entry: path.join(dst, 'server.mjs') };
 }
 
@@ -63,6 +66,12 @@ export function ensureBridgeServer() {
   const prev = doc.servers[BRIDGE_NAME];
   doc.servers[BRIDGE_NAME] = { ...(prev ?? {}), ...next };
   saveServers(doc);
+  const configPath = path.join(HUB_ROOT, 'hub.json');
+  const cfg = X.readJson(configPath, null);
+  if (cfg) {
+    cfg.cli = { path: path.join(RUNTIME_DIR, 'bin', 'agentloom.mjs'), packageDir: RUNTIME_DIR };
+    X.writeJson(configPath, cfg);
+  }
   if (removed.length) console.error(`[agentloom] 移除重命名前的旧 MCP 桥接: ${removed.join(', ')}`);
   return doc.servers[BRIDGE_NAME];
 }

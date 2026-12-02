@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentloom-agents-'));
+const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'agentloom-agents-'));
 process.env.AGENT_LOOM_HOME = home;
 
 const { renderCodexAgentsBlock } = await import('../src/codex-agents.mjs');

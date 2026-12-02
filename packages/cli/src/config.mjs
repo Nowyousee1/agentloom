@@ -64,7 +64,8 @@ export function defaultConfig() {
       maxSectionChars: 4000,
       // "auto" follows the host's own agent-instructions cap instead of a number baked in here;
       // loadConfig() already defaults a missing value to "auto", this keeps new files explicit.
-      dshBudgetBytes: 'auto'
+      dshBudgetBytes: 'auto',
+      injectIntoCodexAgents: false
     },
     mcp: {
       codexConfigPath: '~/.codex/config.toml'
@@ -88,7 +89,7 @@ export function migrateLegacyHub(legacyRoot = LEGACY_HUB_ROOT, hubRoot = HUB_ROO
     cfg.hub.name = 'agentloom';
     X.writeJson(configPath, cfg);
   }
-  fs.rmSync(legacyRoot, { recursive: true, force: true });
+  // Keep the original intact. A read command must never trigger a destructive migration.
   return legacyRoot;
 }
 
@@ -150,7 +151,6 @@ export function saveState(state) {
 
 /** Config + hub presence check used by every command. */
 export function requireHub() {
-  migrateLegacyHub();
   if (!X.exists(CONFIG_PATH)) {
     throw new Error('agentloom 尚未初始化：先运行 `node bin/agentloom.mjs init`');
   }

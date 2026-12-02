@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as X from './fsx.mjs';
 import { BUILD_DIR, SKILLS_SRC } from './config.mjs';
+import { collectFiles, publishTrees } from './managed.mjs';
 
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -43,7 +44,8 @@ export function listSkills() {
     if (!X.isFile(metaPath)) continue;
     const meta = X.readJson(metaPath, null);
     if (!meta) continue;
-    out.push({ name: meta.name || name, dir, meta });
+    if (!SKILL_NAME_RE.test(name) || (meta.name && meta.name !== name)) throw new Error(`技能 name 非法或与目录不符: ${name} / ${meta.name}`);
+    out.push({ name, dir, meta });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -105,42 +107,41 @@ function copySkillAssets(skill, dst) {
   }
 }
 
-export function renderAll(cfg) {
+export function renderAll(cfg, opts = {}) {
   const skills = listSkills();
   const written = [];
   const targets = new Set();
+  const plans = [];
   for (const skill of skills) {
     const full = { ...skill, core: X.isFile(path.join(skill.dir, 'core', 'SKILL.md'))
       ? X.readText(path.join(skill.dir, 'core', 'SKILL.md'))
       : '' };
+    const problems = validateSkill(full);
+    if (problems.length) throw new Error(`技能 ${skill.name}: ${problems.join('; ')}`);
     for (const target of targetsOf(skill.meta)) {
       targets.add(target);
       const dst = path.join(BUILD_DIR, 'skills', target, skill.name);
       // Render in place: the DSH host may hold a handle on this directory (it is a junction
       // target), so delete-then-recreate can fail with EPERM. Overwriting files is safe.
-      X.ensureDir(dst);
       const md = renderSkillMarkdown(full, target);
-      X.writeText(path.join(dst, 'SKILL.md'), md);
-      copySkillAssets(full, dst);
-      pruneStale(dst);
+      const files = { 'SKILL.md': Buffer.from(md), ...collectFiles(path.join(skill.dir, 'resources'), 'resources') };
+      for (const f of X.listFiles(skill.dir, n => /\.(svg|png)$/.test(n))) files[f] = fs.readFileSync(path.join(skill.dir, f));
+      plans.push({ root: dst, files });
       written.push({ target, name: skill.name, dir: dst });
     }
   }
   // Drop render directories of skills that no longer exist (renamed / deleted). Failures are
   // tolerated: a directory the host still holds a handle on is retried on the next sync.
-  const live = new Set(skills.map((s) => s.name));
-  for (const target of targets) {
+  const live = new Set(written.map(w => `${w.target}/${w.name}`));
+  for (const target of ['dsh', 'codex']) {
     const dir = path.join(BUILD_DIR, 'skills', target);
     for (const name of X.listDirs(dir)) {
-      if (live.has(name)) continue;
-      try {
-        X.rmrf(path.join(dir, name));
-      } catch {
-        // ignore
-      }
+      if (live.has(`${target}/${name}`)) continue;
+      plans.push({ root: path.join(dir, name), files: {} });
     }
   }
-  return { skills, written, targets: [...targets] };
+  publishTrees(plans, opts);
+  return { skills, written, plans, targets: [...targets] };
 }
 
 /** Remove files a previous render produced that the current source no longer has. */
