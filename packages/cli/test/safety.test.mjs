@@ -6,7 +6,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'loom-safety-'));
+// macOS exposes its temporary directory through /var; use the physical fixture root.
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'loom-safety-'));
 process.env.AGENT_LOOM_HOME = path.join(tmp, 'hub');
 const X = await import('../src/fsx.mjs');
 const C = await import('../src/config.mjs');

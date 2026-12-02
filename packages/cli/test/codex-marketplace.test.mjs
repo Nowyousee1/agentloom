@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentloom-codex-'));
+const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'agentloom-codex-'));
 process.env.AGENT_LOOM_HOME = home;
 
 const X = await import('../src/fsx.mjs');

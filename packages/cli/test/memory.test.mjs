@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'loom-memory-'));
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'loom-memory-'));
 process.env.AGENT_LOOM_HOME = tmp;
 
 const { addSharedMemory, readShared, removeSharedMemory, SHARED_PATH } = await import('../src/memory.mjs');

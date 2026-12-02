@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'loom-sync-'));
+const tmp=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'loom-sync-'));
 const hub=path.join(tmp,'hub');
 fs.mkdirSync(hub);
 const cli=fileURLToPath(new URL('../bin/agentloom.mjs',import.meta.url));

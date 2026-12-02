@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'loom-link-'));
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'loom-link-'));
 process.env.AGENT_LOOM_HOME = tmp;
 
 const { linkDshSkills, linkStatus, isDanglingLink } = await import('../src/link.mjs');

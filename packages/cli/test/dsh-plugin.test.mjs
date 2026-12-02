@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'loom-dsh-plugin-'));
+const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'loom-dsh-plugin-'));
 process.env.AGENT_LOOM_HOME=root;
 fs.mkdirSync(path.join(root,'runtime','bin'),{recursive:true});
 fs.writeFileSync(path.join(root,'hub.json'), JSON.stringify({cli:{path:path.join(root,'missing-workspace','cli.mjs')}}));

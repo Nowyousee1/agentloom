@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentloom-config-'));
+const sandbox = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'agentloom-config-'));
 process.env.AGENT_LOOM_HOME = path.join(sandbox, 'hub');
 
 const cfg = await import('../src/config.mjs');
