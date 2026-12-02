@@ -6,7 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### 0.3.6 local safety candidate
+Nothing yet.
+
+## [0.3.6] — 2026-12-02
+
+### Fixed
 
 - Make Codex instruction mirroring opt-in and preserve each preimage; reject damaged markers.
 - Protect generated files with ownership hashes, atomic writes, no-op detection and writer locks.
@@ -134,7 +138,8 @@ First public release under the name **agentloom** (formerly `agent-hub`).
   host (`settingsNamespace`, `installSettingsSection`, typert `create()` codecs).
 - Invalid skill names and empty shared-memory titles are rejected instead of written.
 
-[Unreleased]: https://github.com/Nowyousee1/agentloom/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/Nowyousee1/agentloom/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/Nowyousee1/agentloom/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/Nowyousee1/agentloom/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/Nowyousee1/agentloom/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Nowyousee1/agentloom/compare/v0.3.2...v0.3.3
